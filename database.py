@@ -1,6 +1,7 @@
 import os
 import sqlite3
 from pathlib import Path
+from quiz_config import QUIZ_QUESTION_COUNT
 
 PROJECT_DIR = Path(__file__).resolve().parent
 
@@ -24,7 +25,8 @@ def initialize_database():
 
     try:
         connection.execute("PRAGMA foreign_keys = ON")
-        connection.executescript("""
+        _migrate_questions_constraint(connection)
+        connection.executescript(f"""
             CREATE TABLE IF NOT EXISTS quizzes (
                 id INTEGER PRIMARY KEY,
                 quiz_date TEXT NOT NULL UNIQUE,
@@ -37,7 +39,7 @@ def initialize_database():
             CREATE TABLE IF NOT EXISTS questions (
                 id INTEGER PRIMARY KEY,
                 quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
-                question_number INTEGER NOT NULL CHECK(question_number BETWEEN 1 AND 3),
+                question_number INTEGER NOT NULL CHECK(question_number BETWEEN 1 AND {QUIZ_QUESTION_COUNT}),
                 question_text TEXT NOT NULL,
                 explanation TEXT NOT NULL,
                 UNIQUE (quiz_id, question_number)
@@ -66,6 +68,43 @@ def initialize_database():
         connection.commit()
     finally:
         connection.close()
+
+
+def _migrate_questions_constraint(connection):
+    table_sql = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'questions'"
+    ).fetchone()
+
+    if table_sql is None or f"BETWEEN 1 AND {QUIZ_QUESTION_COUNT}" in table_sql[0]:
+        return
+
+    connection.commit()
+    connection.execute("PRAGMA foreign_keys = OFF")
+    try:
+        connection.execute("BEGIN")
+        connection.execute("ALTER TABLE questions RENAME TO questions_old")
+        connection.execute(f"""
+            CREATE TABLE questions (
+                id INTEGER PRIMARY KEY,
+                quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+                question_number INTEGER NOT NULL CHECK(question_number BETWEEN 1 AND {QUIZ_QUESTION_COUNT}),
+                question_text TEXT NOT NULL,
+                explanation TEXT NOT NULL,
+                UNIQUE (quiz_id, question_number)
+            )
+        """)
+        connection.execute("""
+            INSERT INTO questions (id, quiz_id, question_number, question_text, explanation)
+            SELECT id, quiz_id, question_number, question_text, explanation
+            FROM questions_old
+        """)
+        connection.execute("DROP TABLE questions_old")
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.execute("PRAGMA foreign_keys = ON")
 
 
 def get_options(connection, question_id):
@@ -169,7 +208,7 @@ def record_answer(question_id, discord_user_id, selected_option_number, is_corre
 def award_perfect_quiz_bonus(
     question_ids, discord_user_id, base_xp, bonus_xp
 ):
-    if len(question_ids) != 3:
+    if len(question_ids) != QUIZ_QUESTION_COUNT:
         return False
 
     connection = sqlite3.connect(get_database_path())
@@ -302,8 +341,8 @@ def insert_question_with_options(connection, quiz_id, question_number, question_
 
 
 def save_quiz(quiz_date, course_name, course_plan_ref, questions, generation_model, prompt_version):
-    if len(questions) != 3:
-        raise ValueError("Must have exactly 3 questions")
+    if len(questions) != QUIZ_QUESTION_COUNT:
+        raise ValueError(f"Must have exactly {QUIZ_QUESTION_COUNT} questions")
 
     connection = sqlite3.connect(get_database_path())
 

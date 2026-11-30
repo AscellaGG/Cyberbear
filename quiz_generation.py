@@ -7,6 +7,7 @@ from pathlib import Path
 from anthropic import Anthropic
 from dotenv import load_dotenv
 from database import get_todays_quiz, save_quiz
+from quiz_config import QUIZ_QUESTION_COUNT
 
 load_dotenv()
 
@@ -15,7 +16,7 @@ client = Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 PROJECT_DIR = Path(__file__).resolve().parent
 
 QUIZ_GENERATION_MODEL = "claude-haiku-5-5"
-QUIZ_PROMPT_VERSION = "v8"
+QUIZ_PROMPT_VERSION = "v9"
 PROMPTS_DIR = PROJECT_DIR / "prompts"
 QUIZ_PROMPT_FILE = PROMPTS_DIR / f"quiz_prompt_{QUIZ_PROMPT_VERSION}.txt"
 RANDOM = SystemRandom()
@@ -65,8 +66,10 @@ def generate_quiz_questions(course_name, course_plan_ref):
     if not isinstance(questions, list):
         raise ValueError("Claude's response is missing the questions list")
 
-    if len(questions) != 3:
-        raise ValueError("Claude's response must contain exactly 3 questions")
+    if len(questions) != QUIZ_QUESTION_COUNT:
+        raise ValueError(
+            f"Claude's response must contain exactly {QUIZ_QUESTION_COUNT} questions"
+        )
 
     for question in questions:
         RANDOM.shuffle(question["options"])

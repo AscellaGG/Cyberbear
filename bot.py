@@ -22,6 +22,7 @@ from database import (
     record_answer,
 )
 from quiz_generation import generate_and_save_quiz
+from quiz_config import QUIZ_QUESTION_COUNT
 
 load_dotenv()
 configure_logging()
@@ -163,9 +164,10 @@ async def send_scheduled_quiz():
         }
         for question in quiz["questions"]
     ]
-    if len(questions) != 3:
+    if len(questions) != QUIZ_QUESTION_COUNT:
         raise ValueError(
-            f"Quiz for {quiz_date} has {len(questions)} questions; expected exactly 3."
+            f"Quiz for {quiz_date} has {len(questions)} questions; "
+            f"expected exactly {QUIZ_QUESTION_COUNT}."
         )
 
     channel = client.get_channel(int(channel_id))
@@ -829,9 +831,10 @@ if IS_TEST:
                 for question in quiz["questions"]
             ]
 
-            if len(questions) != 3:
+            if len(questions) != QUIZ_QUESTION_COUNT:
                 await interaction.followup.send(
-                    f"Quizet för {quiz_date} har {len(questions)} frågor; förväntade 3.",
+                    f"Quizet för {quiz_date} har {len(questions)} frågor; "
+                    f"förväntade {QUIZ_QUESTION_COUNT}.",
                     ephemeral=True,
                 )
                 return

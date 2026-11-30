@@ -12,7 +12,7 @@ Cyberbear is a Python Discord bot that shares cybersecurity news and vulnerabili
 - `/check_cve` privately displays the same watchlist-matched CVEs as the morning briefing.
 - A morning briefing runs daily at 08:00 and an evening briefing at 20:00 in the `Europe/Stockholm` time zone.
 - Both scheduled briefings are sent to the Discord channels configured in `BRIEFING_CHANNEL_IDS`.
-- A quiz is generated or reused from the database at 08:00 on weekdays in `Europe/Stockholm` and posted to the channel configured in `QUIZ_CHANNEL_ID`; the quiz message is deleted at 20:00.
+- A five-question quiz is generated or reused from the database at 08:00 on weekdays in `Europe/Stockholm` and posted to the channel configured in `QUIZ_CHANNEL_ID`; the quiz message is deleted at 20:00.
 - Players start the posted quiz with a button; questions and answer controls are private to each player.
 - The quiz channel keeps one continuously updated weekly leaderboard. At Friday 20:00, every user tied for first place receives the configured weekly winner role until the following Friday.
 - Briefing introductions are chosen randomly from the `morning` or `evening` phrase list in `config/phrases.json`, depending on which scheduled briefing is running.
