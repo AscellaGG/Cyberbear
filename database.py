@@ -74,17 +74,23 @@ def _migrate_questions_constraint(connection):
     table_sql = connection.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'questions'"
     ).fetchone()
-    option_sql = connection.execute(
-        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'question_options'"
+    option_table = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'question_options'"
     ).fetchone()
 
-    if table_sql is None or option_sql is None:
+    if table_sql is None or option_table is None:
         return
 
     needs_question_migration = (
         f"BETWEEN 1 AND {QUIZ_QUESTION_COUNT}" not in table_sql[0]
     )
-    needs_corruption_repair = "REFERENCES questions_old" in option_sql[0]
+    option_fk_targets = {
+        row[2]
+        for row in connection.execute("PRAGMA foreign_key_list(question_options)")
+    }
+    needs_corruption_repair = (
+        bool(option_fk_targets) and "questions" not in option_fk_targets
+    )
 
     if not needs_question_migration and not needs_corruption_repair:
         return
