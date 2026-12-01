@@ -632,11 +632,15 @@ class QuizSessionView(discord.ui.View):
         interaction: discord.Interaction,
         selected_index: int,
     ):
+        # A database write and leaderboard update can take longer than
+        # Discord's three-second interaction response window.
+        await interaction.response.defer()
+
         question = self.questions[self.question_index]
         self.answers.append(selected_index)
         _, is_correct = question["options"][selected_index]
         answer_xp = XP_PER_CORRECT_ANSWER if is_correct else 0
-        answer_saved = await asyncio.to_thread(
+        recorded_xp = await asyncio.to_thread(
             record_answer,
             question["id"],
             self.user_id,
@@ -644,8 +648,7 @@ class QuizSessionView(discord.ui.View):
             is_correct,
             answer_xp,
         )
-        if answer_saved:
-            self.xp_earned += answer_xp
+        self.xp_earned += recorded_xp
         correct_index = next(
             index
             for index, (_, option_is_correct) in enumerate(question["options"])
@@ -718,7 +721,7 @@ class QuizSessionView(discord.ui.View):
                 summary_text = summary_text[split_at:].lstrip()
             summary_chunks.append(summary_text)
 
-            await interaction.response.edit_message(
+            await interaction.edit_original_response(
                 content=summary_chunks[0],
                 view=None,
             )
@@ -733,7 +736,7 @@ class QuizSessionView(discord.ui.View):
 
         self.clear_items()
         self.add_answer_buttons()
-        await interaction.response.edit_message(
+        await interaction.edit_original_response(
             content=f"{feedback}\n\n{self.render_question()}",
             view=self,
         )
