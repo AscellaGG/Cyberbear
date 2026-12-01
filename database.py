@@ -74,17 +74,27 @@ def _migrate_questions_constraint(connection):
     table_sql = connection.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'questions'"
     ).fetchone()
+    option_sql = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'question_options'"
+    ).fetchone()
 
-    if table_sql is None or f"BETWEEN 1 AND {QUIZ_QUESTION_COUNT}" in table_sql[0]:
+    if table_sql is None or option_sql is None:
+        return
+
+    needs_question_migration = (
+        f"BETWEEN 1 AND {QUIZ_QUESTION_COUNT}" not in table_sql[0]
+    )
+    needs_corruption_repair = "REFERENCES questions_old" in option_sql[0]
+
+    if not needs_question_migration and not needs_corruption_repair:
         return
 
     connection.commit()
     connection.execute("PRAGMA foreign_keys = OFF")
     try:
         connection.execute("BEGIN")
-        connection.execute("ALTER TABLE questions RENAME TO questions_old")
         connection.execute(f"""
-            CREATE TABLE questions (
+            CREATE TABLE questions_new (
                 id INTEGER PRIMARY KEY,
                 quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
                 question_number INTEGER NOT NULL CHECK(question_number BETWEEN 1 AND {QUIZ_QUESTION_COUNT}),
@@ -94,18 +104,48 @@ def _migrate_questions_constraint(connection):
             )
         """)
         connection.execute("""
-            INSERT INTO questions (id, quiz_id, question_number, question_text, explanation)
+            INSERT INTO questions_new (
+                id, quiz_id, question_number, question_text, explanation
+            )
             SELECT id, quiz_id, question_number, question_text, explanation
-            FROM questions_old
+            FROM questions
         """)
-        connection.execute("DROP TABLE questions_old")
+        if needs_corruption_repair:
+            connection.execute("""
+                CREATE TABLE question_options_new (
+                    id INTEGER PRIMARY KEY,
+                    question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+                    option_number INTEGER NOT NULL CHECK (option_number BETWEEN 1 AND 4),
+                    option_text TEXT NOT NULL,
+                    is_correct INTEGER NOT NULL CHECK (is_correct IN (0, 1)),
+                    UNIQUE (question_id, option_number)
+                )
+            """)
+            connection.execute("""
+                INSERT INTO question_options_new (
+                    id, question_id, option_number, option_text, is_correct
+                )
+                SELECT id, question_id, option_number, option_text, is_correct
+                FROM question_options
+            """)
+
+        connection.execute("""
+            DROP TABLE questions
+        """)
+        connection.execute("ALTER TABLE questions_new RENAME TO questions")
+
+        if needs_corruption_repair:
+            connection.execute("DROP TABLE question_options")
+            connection.execute(
+                "ALTER TABLE question_options_new RENAME TO question_options"
+            )
+
         connection.commit()
     except Exception:
         connection.rollback()
         raise
     finally:
         connection.execute("PRAGMA foreign_keys = ON")
-
 
 def get_options(connection, question_id):
     rows = connection.execute(
@@ -200,7 +240,18 @@ def record_answer(question_id, discord_user_id, selected_option_number, is_corre
             ),
         )
         connection.commit()
-        return cursor.rowcount == 1
+        if cursor.rowcount == 1:
+            return xp_awarded
+
+        existing_row = connection.execute(
+            """
+            SELECT xp_awarded
+            FROM answers
+            WHERE question_id = ? AND discord_user_id = ?
+            """,
+            (question_id, str(discord_user_id)),
+        ).fetchone()
+        return existing_row[0] if existing_row is not None else 0
     finally:
         connection.close()
 
