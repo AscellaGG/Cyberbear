@@ -71,6 +71,7 @@ PERFECT_QUIZ_BONUS = 5
 active_quiz_message = None
 active_quiz_view = None
 weekly_leaderboard_message = None
+quiz_send_lock = asyncio.Lock()
 
 
 async def create_briefing_message(period):
@@ -128,64 +129,76 @@ async def run_scheduled_briefing(period):
 async def send_scheduled_quiz():
     global active_quiz_message, active_quiz_view
 
-    await client.wait_until_ready()
+    async with quiz_send_lock:
+        await client.wait_until_ready()
 
-    channel_id = os.getenv("QUIZ_CHANNEL_ID", "").strip()
-    if not channel_id:
-        raise RuntimeError("QUIZ_CHANNEL_ID is not configured.")
+        channel_id = os.getenv("QUIZ_CHANNEL_ID", "").strip()
+        if not channel_id:
+            raise RuntimeError("QUIZ_CHANNEL_ID is not configured.")
 
-    course_name = os.getenv("CYBERBEAR_COURSE_NAME", "").strip()
-    course_plan_ref = os.getenv("CYBERBEAR_COURSE_PLAN_REF", "").strip()
-    if not course_name or not course_plan_ref:
-        raise RuntimeError(
-            "CYBERBEAR_COURSE_NAME and CYBERBEAR_COURSE_PLAN_REF must be configured."
+        course_name = os.getenv("CYBERBEAR_COURSE_NAME", "").strip()
+        course_plan_ref = os.getenv("CYBERBEAR_COURSE_PLAN_REF", "").strip()
+        if not course_name or not course_plan_ref:
+            raise RuntimeError(
+                "CYBERBEAR_COURSE_NAME and CYBERBEAR_COURSE_PLAN_REF must be configured."
+            )
+
+        quiz_date = datetime.now(
+            ZoneInfo("Europe/Stockholm")).date().isoformat()
+        channel = client.get_channel(int(channel_id))
+        if channel is None:
+            channel = await client.fetch_channel(int(channel_id))
+
+        # Retries and reconnects must not post the same day's quiz twice.
+        if await find_scheduled_quiz_message(channel, quiz_date) is not None:
+            logger.info(
+                "Quiz for %s is already posted; skipping duplicate send.", quiz_date)
+            return quiz_date
+
+        await asyncio.to_thread(
+            generate_and_save_quiz,
+            quiz_date,
+            course_name,
+            course_plan_ref,
         )
+        quiz = await asyncio.to_thread(get_todays_quiz, quiz_date)
 
-    quiz_date = datetime.now(ZoneInfo("Europe/Stockholm")).date().isoformat()
-    await asyncio.to_thread(
-        generate_and_save_quiz,
-        quiz_date,
-        course_name,
-        course_plan_ref,
-    )
-    quiz = await asyncio.to_thread(get_todays_quiz, quiz_date)
+        if quiz is None:
+            raise RuntimeError(
+                f"Quiz generation did not produce a saved quiz for {quiz_date}.")
 
-    if quiz is None:
-        raise RuntimeError(
-            f"Quiz generation did not produce a saved quiz for {quiz_date}.")
+        questions = [
+            {
+                **question,
+                "options": [
+                    (option["option_text"], option["is_correct"])
+                    for option in question["options"]
+                ],
+            }
+            for question in quiz["questions"]
+        ]
+        if len(questions) != QUIZ_QUESTION_COUNT:
+            raise ValueError(
+                f"Quiz for {quiz_date} has {len(questions)} questions; "
+                f"expected exactly {QUIZ_QUESTION_COUNT}."
+            )
 
-    questions = [
-        {
-            **question,
-            "options": [
-                (option["option_text"], option["is_correct"])
-                for option in question["options"]
-            ],
-        }
-        for question in quiz["questions"]
-    ]
-    if len(questions) != QUIZ_QUESTION_COUNT:
-        raise ValueError(
-            f"Quiz for {quiz_date} has {len(questions)} questions; "
-            f"expected exactly {QUIZ_QUESTION_COUNT}."
+        view = StartQuizView(questions)
+        active_quiz_message = await channel.send(
+            f"## <:Cyberbear:1567119096871391314> Dagens quiz — {quiz_date}\nTryck på knappen för att starta!",
+            view=view,
         )
-
-    channel = client.get_channel(int(channel_id))
-    if channel is None:
-        channel = await client.fetch_channel(int(channel_id))
-
-    view = StartQuizView(questions)
-    active_quiz_message = await channel.send(
-        f"## <:Cyberbear:1567119096871391314> Dagens quiz — {quiz_date}\nTryck på knappen för att starta!",
-        view=view,
-    )
-    active_quiz_view = view
-    await update_weekly_leaderboard(channel)
-    return quiz_date
+        active_quiz_view = view
+        await update_weekly_leaderboard(channel)
+        return quiz_date
 
 
 async def find_scheduled_quiz_message(channel, quiz_date):
-    if active_quiz_message is not None:
+    if (
+        active_quiz_message is not None
+        and active_quiz_message.channel.id == channel.id
+        and f"Dagens quiz — {quiz_date}" in active_quiz_message.content
+    ):
         return active_quiz_message
 
     async for message in channel.history(limit=50):
@@ -303,6 +316,16 @@ async def scheduled_quiz():
     await run_scheduled_quiz()
 
 
+@tasks.loop(minutes=5)
+async def scheduled_quiz_retry():
+    now = datetime.now(ZoneInfo("Europe/Stockholm"))
+    if now.weekday() >= 5 or now.time() < QUIZ_TIME or now.time() >= time(10, 0):
+        return
+
+    logger.info("Checking whether the scheduled quiz needs a morning retry.")
+    await run_scheduled_quiz()
+
+
 @tasks.loop(time=QUIZ_CLOSE_TIME)
 async def scheduled_quiz_close():
     if datetime.now(ZoneInfo("Europe/Stockholm")).weekday() >= 5:
@@ -382,6 +405,9 @@ async def on_ready():
 
     if not scheduled_quiz.is_running():
         scheduled_quiz.start()
+
+    if not scheduled_quiz_retry.is_running():
+        scheduled_quiz_retry.start()
 
     if not scheduled_quiz_close.is_running():
         scheduled_quiz_close.start()
