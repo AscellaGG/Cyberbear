@@ -1,20 +1,18 @@
-# Python
+# Python bytecode and caches
 __pycache__/
 *.py[cod]
 *$py.class
 
-# Virtual environments
+# Virtual environments and local secrets
 .venv/
 venv/
 env/
 ENV/
-
-# Environment variables and secrets
 .env
 .env.*
 !.env.example
 
-# Test, type checker and coverage output
+# Test, type checker, and coverage output
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -26,17 +24,19 @@ build/
 dist/
 *.egg-info/
 
-# Editors and operating systems
-.idea/
-.vscode/
-.DS_Store
-Thumbs.db
-
-
-
+# Generated application data and scratch files
 sent_svt_articles.json
 processed_articles.json
 ai_response.txt
 ai_input.txt
 data/*.sqlite3
 data/course-plans/*
+
+# Local agent configuration
+/.codex/
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
