@@ -7,13 +7,13 @@ from dotenv import load_dotenv
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from discord.ext import tasks
-from pathlib import Path
 from config.logging_config import configure_logging
 
 from briefing import make_briefing, shorten_description
 from cves import get_relevant_cves
 from ai_ranking import get_ai_ranked_articles
-from feeds import check_all_feeds_once
+from feeds import check_all_feeds_once, get_articles
+from svt_monitor import SVT_RSS_URLS, filter_svt_articles
 from database import (
     award_perfect_quiz_bonus,
     get_leaderboard,
@@ -419,6 +419,7 @@ async def on_ready():
         scheduled_feed_check.start()
 
 
+
 @tree.command(name="brief", description="Få en briefing på nyheter inom cybersäkerhet från Cyberbear.")
 async def brief(interaction: discord.Interaction):
     await interaction.response.defer(thinking=True)
@@ -798,7 +799,7 @@ if IS_TEST:
     async def preview_svt(interaction: discord.Interaction):
         await interaction.response.defer(thinking=True, ephemeral=True)
 
-        entries = await asyncio.to_thread(get_svt_articles)
+        entries = await asyncio.to_thread(get_articles, SVT_RSS_URLS)
         matches = await asyncio.to_thread(filter_svt_articles, entries)
 
         if not matches:
