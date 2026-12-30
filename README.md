@@ -78,6 +78,8 @@ Install Docker Engine and the Docker Compose plugin on the machine that will hos
 
 Compose stores the production SQLite database at `/var/lib/cyberbear/cyberbear.sqlite3` on the host. Create `/var/lib/cyberbear` before starting the service; the bot creates the database file and tables on its first startup. This directory is mounted into the container, so the database survives image rebuilds and deployments. Direct local runs with `python bot.py` use `data/cyberbear-dev.sqlite3` by default.
 
+Errors are also written to `/var/lib/cyberbear/errors.log` on the host, including exception tracebacks. The file rotates at 5 MiB and keeps five backups (about 25 MiB maximum across the active log and backups). This is size-based retention, so the amount of history depends on how often errors occur. For direct local runs, the default location is `logs/errors.log`; set `CYBERBEAR_ERROR_LOG_PATH` to choose another location.
+
 Build the image and start the bot in the background:
 
 ```bash
