@@ -10,6 +10,8 @@ def test_contains_phrase_requires_a_word_boundary():
     # A short watchlist term must not match as a substring of a different product.
     assert not cves.contains_phrase("Acme:RouterX", "router")
 
+def test_failed_test():
+    assert False == True
 
 def test_extract_affected_products_includes_vendor_product_and_module():
     # Product data and vulnerable CPE entries are combined; non-vulnerable CPEs are ignored.
